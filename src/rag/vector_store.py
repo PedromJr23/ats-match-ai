@@ -18,7 +18,7 @@ class ResumeRAGStore:
 
     def index_resume(self, resume_markdown: str) -> int:
         # Divide o currículo por seções ou tópicos relevantes
-        raw_sections = re.split(r"\n(?=#{1,3}\s|\*\s|-\s)", resume_markdown.strip())
+        raw_sections = re.split(r"\n(?=#{1,3}\s|\*\s|-\s|[A-ZÁÉÍÓÚÂÊÔÃÕÇ\s]{6,}(?:\n|$))", resume_markdown.strip())
         self.chunks = [s.strip() for s in raw_sections if len(s.strip()) > 25]
 
         if self.use_embeddings and self.chunks:

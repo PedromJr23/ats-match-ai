@@ -35,7 +35,20 @@ def extract_text_from_upload(uploaded_file) -> str:
         return "\n".join(page.extract_text() or "" for page in reader.pages).strip()
     elif name.endswith(".docx"):
         doc = Document(io.BytesIO(raw_bytes))
-        return "\n".join(p.text for p in doc.paragraphs if p.text.strip()).strip()
+        parts = []
+        for section in doc.sections:
+            for p in section.header.paragraphs:
+                if p.text.strip():
+                    parts.append(p.text.strip())
+        for p in doc.paragraphs:
+            if p.text.strip():
+                parts.append(p.text.strip())
+        for table in doc.tables:
+            for row in table.rows:
+                row_vals = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+                if row_vals:
+                    parts.append(" | ".join(dict.fromkeys(row_vals)))
+        return "\n".join(parts).strip()
     else:
         return raw_bytes.decode("utf-8", errors="ignore").strip()
 
