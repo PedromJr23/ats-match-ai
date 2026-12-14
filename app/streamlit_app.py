@@ -132,24 +132,25 @@ with st.sidebar:
     )
 
     if uploaded_cv is not None:
-        extracted = extract_text_from_upload(uploaded_cv)
-        if extracted:
-            st.session_state[session_cv_key] = extracted
-            with get_connection() as conn:
-                conn.execute(
-                    "INSERT OR REPLACE INTO bronze_curriculo_mestre (cv_id, user_id, versao_tag, conteudo_bruto_md) VALUES (?, ?, ?, ?)",
-                    (cv_id_user, user_id, "v1.0", extracted),
-                )
-                conn.commit()
-            st.success(f"CV de {active_user['nome_exibicao']} salvo ({len(extracted)} chars)!")
+        upload_sig = f"{uploaded_cv.name}_{uploaded_cv.size}"
+        if st.session_state.get(f"last_up_{user_id}") != upload_sig:
+            extracted = extract_text_from_upload(uploaded_cv)
+            if extracted:
+                st.session_state[session_cv_key] = extracted
+                st.session_state[f"last_up_{user_id}"] = upload_sig
+                with get_connection() as conn:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO bronze_curriculo_mestre (cv_id, user_id, versao_tag, conteudo_bruto_md) VALUES (?, ?, ?, ?)",
+                        (cv_id_user, user_id, "v1.0", extracted),
+                    )
+                    conn.commit()
+                st.success(f"CV de {active_user['nome_exibicao']} salvo ({len(extracted)} chars)!")
 
     cv_mestre = st.text_area(
         "Currículo Base Ativo:",
-        value=st.session_state[session_cv_key],
         height=240,
-        key=f"textarea_{user_id}",
+        key=session_cv_key,
     )
-    st.session_state[session_cv_key] = cv_mestre
 
     if st.button("💾 Salvar Meu Currículo na Camada Bronze"):
         with get_connection() as conn:
