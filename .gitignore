@@ -1,0 +1,16 @@
+﻿.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+data/*.db
+data/*.keras
+.streamlit/secrets.toml
+
+client_secret_*.json
+*.db*
+**/*.keras
+
+client_secret_*.json
+*.db*
+**/*.keras

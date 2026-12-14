@@ -1,0 +1,10 @@
+﻿streamlit
+google-genai
+python-dotenv
+pydantic
+requests
+beautifulsoup4
+numpy
+tensorflow
+pypdf
+python-docx
