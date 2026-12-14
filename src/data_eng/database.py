@@ -51,6 +51,7 @@ def init_medallion_db():
                 fonte TEXT NOT NULL,
                 url_origem TEXT,
                 payload_bruto TEXT NOT NULL,
+                status_ingestao TEXT DEFAULT 'pendente',
                 coletado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
