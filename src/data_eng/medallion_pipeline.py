@@ -46,6 +46,10 @@ class MedallionPipeline:
                 """,
                 (vaga_id, titulo.strip(), empresa.strip(), sanitized_text, int(injection_flag)),
             )
+            cols = [r["name"] for r in conn.execute("PRAGMA table_info(bronze_vagas_raw)").fetchall()]
+            if "status_ingestao" not in cols:
+                conn.execute("ALTER TABLE bronze_vagas_raw ADD COLUMN status_ingestao TEXT DEFAULT 'pendente'")
+
             conn.execute(
                 "UPDATE bronze_vagas_raw SET status_ingestao = 'processado' WHERE vaga_id = ?",
                 (vaga_id,),
