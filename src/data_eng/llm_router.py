@@ -1,4 +1,4 @@
-﻿import os
+import os
 import time
 import uuid
 import requests
@@ -21,23 +21,27 @@ class LLMResponse:
 
 class ResilientLLMRouter:
     """
-    Roteador Resiliente:
-    1. Tenta Ollama local (Llama 3.1 / Qwen 2.5 - Custo R$ 0 e privacidade total).
-    2. Em falha/timeout, mascara PII (LGPD) e aciona Google Gemini API (Free Tier).
+    Roteador Multi-Camada Resiliente:
+    - Camada 1: Ollama Local (Privacidade total / Custo R$ 0)
+    - Camada 2: Google Gemini (gemini-2.5-flash -> gemini-2.5-flash-lite) com máscara PII (LGPD)
+    - Camada 3: Contingência Cloud OpenAI-Compatible (Groq Llama-3.3-70B ou Grok/xAI) com máscara PII
     """
 
     def __init__(
         self,
         ollama_url: Optional[str] = None,
         ollama_model: Optional[str] = None,
-        gemini_model: str = "gemini-3.5-flash-lite",
-        ollama_timeout: int = 45,
+        gemini_model: str = "gemini-2.5-flash",
+        ollama_timeout: int = 10,
     ):
         self.ollama_url = ollama_url or os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
         self.ollama_model = ollama_model or os.getenv("OLLAMA_MODEL", "llama3.1:8b")
         self.gemini_model = gemini_model
         self.ollama_timeout = ollama_timeout
+
         self.gemini_api_key = (os.getenv("GEMINI_API_KEY") or "").strip().strip("'\"")
+        self.groq_api_key = (os.getenv("GROQ_API_KEY") or "").strip().strip("'\"")
+        self.xai_api_key = (os.getenv("XAI_API_KEY") or "").strip().strip("'\"")
 
     def _call_ollama(self, system_prompt: str, user_prompt: str, json_mode: bool) -> str:
         payload = {
@@ -56,7 +60,7 @@ class ResilientLLMRouter:
 
     def _call_gemini(self, system_prompt: str, user_prompt: str, json_mode: bool) -> str:
         if not self.gemini_api_key:
-            raise RuntimeError("GEMINI_API_KEY nÃ£o configurada no arquivo .env")
+            raise RuntimeError("GEMINI_API_KEY não configurada.")
 
         from google import genai
         from google.genai import types
@@ -67,12 +71,57 @@ class ResilientLLMRouter:
             temperature=0.2,
             response_mime_type="application/json" if json_mode else "text/plain",
         )
-        response = client.models.generate_content(
-            model=self.gemini_model,
-            contents=user_prompt,
-            config=config,
-        )
-        return response.text
+
+        candidate_models = list(dict.fromkeys([
+            self.gemini_model,
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+        ]))
+
+        last_exc = None
+        for model_name in candidate_models:
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=user_prompt,
+                    config=config,
+                )
+                self.gemini_model = model_name
+                return response.text
+            except Exception as exc:
+                last_exc = exc
+                print(f"[GEMINI FALLBACK] Falha em {model_name} ({exc}).")
+                time.sleep(1.0)
+
+        raise RuntimeError(f"Gemini indisponível: {last_exc}")
+
+    def _call_openai_compatible(
+        self,
+        endpoint_url: str,
+        api_key: str,
+        model_name: str,
+        system_prompt: str,
+        user_prompt: str,
+        json_mode: bool,
+    ) -> str:
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": model_name,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": 0.2,
+        }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+
+        resp = requests.post(endpoint_url, headers=headers, json=payload, timeout=45)
+        resp.raise_for_status()
+        return resp.json()["choices"][0]["message"]["content"]
 
     def generate(
         self,
@@ -84,7 +133,8 @@ class ResilientLLMRouter:
         exec_id = str(uuid.uuid4())
         start_time = time.perf_counter()
 
-        if force_provider != "gemini":
+        # CAMADA 1: Ollama Local
+        if force_provider not in ("gemini", "groq", "grok"):
             try:
                 raw_output = self._call_ollama(system_prompt, user_prompt, json_mode)
                 latency = (time.perf_counter() - start_time) * 1000
@@ -96,17 +146,75 @@ class ResilientLLMRouter:
                     exec_id=exec_id,
                 )
             except Exception as exc:
-                print(f"[FALLBACK] Ollama indisponÃ­vel ({exc}). Roteando para Gemini com mÃ¡scara LGPD...")
+                print(f"[CAMADA 1 -> 2] Ollama indisponível ({exc}). Acionando nuvem com máscara LGPD...")
 
+        # Anonimização PII (LGPD) antes de qualquer envio externo
         safe_user_prompt, pii_vault = SecurityGuardrails.anonymize_pii(user_prompt)
-        raw_cloud_output = self._call_gemini(system_prompt, safe_user_prompt, json_mode)
-        restored_output = SecurityGuardrails.rehydrate_pii(raw_cloud_output, pii_vault)
+        errors = []
 
-        latency = (time.perf_counter() - start_time) * 1000
-        return LLMResponse(
-            content=restored_output,
-            provider=f"google/{self.gemini_model}",
-            fallback_used=True,
-            latency_ms=round(latency, 2),
-            exec_id=exec_id,
-        )
+        # CAMADA 2: Google Gemini
+        if self.gemini_api_key and force_provider not in ("groq", "grok"):
+            try:
+                raw_cloud = self._call_gemini(system_prompt, safe_user_prompt, json_mode)
+                restored = SecurityGuardrails.rehydrate_pii(raw_cloud, pii_vault)
+                latency = (time.perf_counter() - start_time) * 1000
+                return LLMResponse(
+                    content=restored,
+                    provider=f"google/{self.gemini_model}",
+                    fallback_used=True,
+                    latency_ms=round(latency, 2),
+                    exec_id=exec_id,
+                )
+            except Exception as exc:
+                errors.append(f"Gemini: {exc}")
+                print(f"[CAMADA 2 -> 3] Gemini falhou ({exc}). Acionando provedor reserva...")
+
+        # CAMADA 3A: Groq (Llama 3.3 70B - Free Tier Ultra Rápido)
+        if self.groq_api_key and force_provider != "grok":
+            try:
+                groq_model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+                raw_cloud = self._call_openai_compatible(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    self.groq_api_key,
+                    groq_model,
+                    system_prompt,
+                    safe_user_prompt,
+                    json_mode,
+                )
+                restored = SecurityGuardrails.rehydrate_pii(raw_cloud, pii_vault)
+                latency = (time.perf_counter() - start_time) * 1000
+                return LLMResponse(
+                    content=restored,
+                    provider=f"groq/{groq_model}",
+                    fallback_used=True,
+                    latency_ms=round(latency, 2),
+                    exec_id=exec_id,
+                )
+            except Exception as exc:
+                errors.append(f"Groq: {exc}")
+
+        # CAMADA 3B: Grok / xAI
+        if self.xai_api_key:
+            try:
+                grok_model = os.getenv("XAI_MODEL", "grok-3-mini")
+                raw_cloud = self._call_openai_compatible(
+                    "https://api.x.ai/v1/chat/completions",
+                    self.xai_api_key,
+                    grok_model,
+                    system_prompt,
+                    safe_user_prompt,
+                    json_mode,
+                )
+                restored = SecurityGuardrails.rehydrate_pii(raw_cloud, pii_vault)
+                latency = (time.perf_counter() - start_time) * 1000
+                return LLMResponse(
+                    content=restored,
+                    provider=f"xai/{grok_model}",
+                    fallback_used=True,
+                    latency_ms=round(latency, 2),
+                    exec_id=exec_id,
+                )
+            except Exception as exc:
+                errors.append(f"Grok/xAI: {exc}")
+
+        raise RuntimeError("Nenhum provedor LLM respondeu. Detalhes: " + " | ".join(errors))
