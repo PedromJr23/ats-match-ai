@@ -1,4 +1,4 @@
-﻿import sys
+import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -226,11 +226,11 @@ with tab1:
                         llm_resp = router.generate(
                             PROMPT_V3_SYSTEM,
                             build_prompt_v3(silver_row["texto_sanitizado"], top_chunks, cv_mestre),
+                            json_mode=True,
+                        )
                     except Exception as llm_err:
                         st.error(f"Erro real dos provedores LLM: {llm_err}")
                         st.stop()
-                        json_mode=True,
-                    )
 
                 with get_connection() as conn:
                     conn.execute(
