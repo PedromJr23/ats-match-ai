@@ -83,7 +83,10 @@ class ResilientLLMRouter:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=self.gemini_api_key)
+        if self.gemini_api_key.startswith("AQ."):
+            client = genai.Client(vertexai=True, api_key=self.gemini_api_key)
+        else:
+            client = genai.Client(api_key=self.gemini_api_key)
         config = types.GenerateContentConfig(
             system_instruction=system_prompt,
             temperature=0.2,
