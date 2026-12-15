@@ -10,6 +10,18 @@ from src.data_eng.guardrails import SecurityGuardrails
 load_dotenv()
 
 
+def _get_secret(key_name: str) -> str:
+    val = os.getenv(key_name) or ""
+    if not val:
+        try:
+            import streamlit as st
+            if key_name in st.secrets:
+                val = str(st.secrets[key_name])
+        except Exception:
+            pass
+    return val.strip().strip("'\"")
+
+
 @dataclass
 class LLMResponse:
     content: str
@@ -39,9 +51,9 @@ class ResilientLLMRouter:
         self.gemini_model = gemini_model
         self.ollama_timeout = ollama_timeout
 
-        self.gemini_api_key = (os.getenv("GEMINI_API_KEY") or "").strip().strip("'\"")
-        self.groq_api_key = (os.getenv("GROQ_API_KEY") or "").strip().strip("'\"")
-        self.xai_api_key = (os.getenv("XAI_API_KEY") or "").strip().strip("'\"")
+        self.gemini_api_key = _get_secret("GEMINI_API_KEY")
+        self.groq_api_key = _get_secret("GROQ_API_KEY")
+        self.xai_api_key = _get_secret("XAI_API_KEY")
 
     def _call_ollama(self, system_prompt: str, user_prompt: str, json_mode: bool) -> str:
         payload = {
@@ -217,4 +229,6 @@ class ResilientLLMRouter:
             except Exception as exc:
                 errors.append(f"Grok/xAI: {exc}")
 
+        if not errors:
+            raise RuntimeError("Nenhuma chave API encontrada (GEMINI_API_KEY ou GROQ_API_KEY) no .env ou st.secrets.")
         raise RuntimeError("Nenhum provedor LLM respondeu. Detalhes: " + " | ".join(errors))
