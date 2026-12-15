@@ -235,4 +235,8 @@ class ResilientLLMRouter:
 
         if not errors:
             raise RuntimeError("Nenhuma chave API encontrada (GEMINI_API_KEY ou GROQ_API_KEY) no .env ou st.secrets.")
-        raise RuntimeError("Nenhum provedor LLM respondeu. Detalhes: " + " | ".join(errors))
+        diag = (
+            f"[Chaves detectadas -> GEMINI: {'OK (' + self.gemini_api_key[:6] + '...)' if self.gemini_api_key else 'VAZIA'}, "
+            f"GROQ: {'OK (' + self.groq_api_key[:6] + '...)' if self.groq_api_key else 'VAZIA'}] "
+        )
+        raise RuntimeError(diag + " | ".join(errors))

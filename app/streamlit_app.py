@@ -222,9 +222,13 @@ with tab1:
 
                 router = ResilientLLMRouter()
                 with st.spinner(f"Adaptando currículo de {active_user['nome_exibicao']} via CRISP v3..."):
-                    llm_resp = router.generate(
-                        PROMPT_V3_SYSTEM,
-                        build_prompt_v3(silver_row["texto_sanitizado"], top_chunks, cv_mestre),
+                    try:
+                        llm_resp = router.generate(
+                            PROMPT_V3_SYSTEM,
+                            build_prompt_v3(silver_row["texto_sanitizado"], top_chunks, cv_mestre),
+                    except Exception as llm_err:
+                        st.error(f"Erro real dos provedores LLM: {llm_err}")
+                        st.stop()
                         json_mode=True,
                     )
 
