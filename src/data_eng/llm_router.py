@@ -43,7 +43,7 @@ class ResilientLLMRouter:
         self,
         ollama_url: Optional[str] = None,
         ollama_model: Optional[str] = None,
-        gemini_model: str = "gemini-2.5-flash",
+        gemini_model: str = "gemini-3.5-flash-lite",
         ollama_timeout: int = 10,
     ):
         self.ollama_url = ollama_url or os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
@@ -52,8 +52,14 @@ class ResilientLLMRouter:
         self.ollama_timeout = ollama_timeout
 
         self.gemini_api_key = _get_secret("GEMINI_API_KEY")
-        self.groq_api_key = _get_secret("GROQ_API_KEY")
-        self.xai_api_key = _get_secret("XAI_API_KEY")
+        raw_groq = _get_secret("GROQ_API_KEY")
+        raw_xai = _get_secret("XAI_API_KEY")
+        if raw_groq.startswith(("xai-", "grok_")) and not raw_xai:
+            self.xai_api_key = raw_groq
+            self.groq_api_key = ""
+        else:
+            self.groq_api_key = raw_groq
+            self.xai_api_key = raw_xai
 
     def _call_ollama(self, system_prompt: str, user_prompt: str, json_mode: bool) -> str:
         payload = {
@@ -86,8 +92,8 @@ class ResilientLLMRouter:
 
         candidate_models = list(dict.fromkeys([
             self.gemini_model,
+            "gemini-3.5-flash-lite",
             "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
         ]))
 
         last_exc = None
