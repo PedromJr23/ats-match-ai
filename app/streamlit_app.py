@@ -189,7 +189,11 @@ with tab1:
 
             if url_vaga.strip() and not texto_vaga.strip():
                 with st.spinner("Extraindo vaga da URL..."):
-                    texto_vaga = agent.fetch_from_url(url_vaga.strip())
+                    try:
+                        texto_vaga = agent.fetch_from_url(url_vaga.strip())
+                    except Exception as url_err:
+                        st.error(f"Não foi possível extrair a vaga pela URL ({url_err}). Cole o texto no campo 'Descrição completa da vaga'.")
+                        st.stop()
 
             if not texto_vaga.strip():
                 st.error("Informe a URL ou cole a descrição da vaga.")

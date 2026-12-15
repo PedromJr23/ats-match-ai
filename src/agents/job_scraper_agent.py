@@ -1,4 +1,4 @@
-﻿import re
+import re
 import requests
 from bs4 import BeautifulSoup
 from typing import List, Dict, Tuple
@@ -38,7 +38,13 @@ class JobSearchAgent:
         }
 
     def fetch_from_url(self, url: str) -> str:
-        resp = requests.get(url, headers=self.browser_headers, timeout=15)
+        clean_url = url.strip().splitlines()[0].strip()
+        if not clean_url.startswith(("http://", "https://")):
+            if "." in clean_url and " " not in clean_url:
+                clean_url = "https://" + clean_url
+            else:
+                raise ValueError("O valor informado no campo URL não é um link válido. Cole o texto no campo 'Descrição completa da vaga'.")
+        resp = requests.get(clean_url, headers=self.browser_headers, timeout=15)
         resp.raise_for_status()
         soup = BeautifulSoup(resp.text, "html.parser")
         for tag in soup(["script", "style", "nav", "footer", "header"]):
