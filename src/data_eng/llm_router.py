@@ -130,8 +130,12 @@ class ResilientLLMRouter:
         }
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
+            if "json" not in system_prompt.lower() and "json" not in user_prompt.lower():
+                payload["messages"][0]["content"] += "\nResponda estritamente em formato JSON válido."
 
         resp = requests.post(endpoint_url, headers=headers, json=payload, timeout=45)
+        if not resp.ok:
+            raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:300]}")
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"]
 
